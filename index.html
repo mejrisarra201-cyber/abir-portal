@@ -284,7 +284,7 @@ frame(performance.now());
 <script type="module">
 import * as T from 'three';
 import {GLTFExporter} from 'https://cdn.jsdelivr.net/npm/three@0.150.1/examples/jsm/exporters/GLTFExporter.js';
-import {zipSync,strToU8} from 'https://cdn.jsdelivr.net/npm/three@0.150.1/examples/jsm/libs/fflate.module.js';
+import {zipSync,strToU8,zlibSync} from 'https://cdn.jsdelivr.net/npm/three@0.150.1/examples/jsm/libs/fflate.module.js';
 const mv=document.getElementById('mv'),note=document.getElementById('arnote');
 // The story in 24 s: her name, then its numbers 3 and 8, then the vibrating plate, then the shape rising as her living logo
 const D=24,FPS=30,N=D*FPS,CY=.85,LR=.36,PR=.5,TAU=Math.PI*2,NG=16;
@@ -314,6 +314,14 @@ for(let i=0;i<NG;i++){const k=[1,-1,2,-2][i%4],a0=i/NG*TAU,r=LR*(1.12+.22*((i*7)
 const at=(k,t)=>{const r=K[k](t),s=Array.isArray(r.s)?r.s:[r.s,r.s,r.s];return {p:r.p,rx:r.rx||0,ry:r.ry||0,rz:r.rz||0,s}};
 // ---------- textures ----------
 const PNG=new WeakMap();
+// PNG writer that keeps a gold colour under transparent pixels, so edges stay clean in AR (no dark halos)
+const CRC=[...Array(256)].map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
+const crc=b=>{let c=0xffffffff;for(const x of b)c=CRC[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0};
+function png(cv){const w=cv.width,h=cv.height,d=cv.getContext('2d').getImageData(0,0,w,h).data,raw=new Uint8Array((w*4+1)*h);
+ for(let y=0;y<h;y++){raw[y*(w*4+1)]=0;for(let x=0;x<w;x++){const i=(y*w+x)*4,o=y*(w*4+1)+1+x*4;if(d[i+3]<8){raw[o]=185;raw[o+1]=154;raw[o+2]=105;raw[o+3]=d[i+3]}else{raw[o]=d[i];raw[o+1]=d[i+1];raw[o+2]=d[i+2];raw[o+3]=d[i+3]}}}
+ const chunk=(t,b)=>{const c=new Uint8Array(12+b.length),v=new DataView(c.buffer);v.setUint32(0,b.length);for(let i=0;i<4;i++)c[4+i]=t.charCodeAt(i);c.set(b,8);v.setUint32(8+b.length,crc(c.subarray(4,8+b.length)));return c};
+ const ih=new Uint8Array(13),iv=new DataView(ih.buffer);iv.setUint32(0,w);iv.setUint32(4,h);ih[8]=8;ih[9]=6;
+ const parts=[new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlibSync(raw,{level:6})),chunk('IEND',new Uint8Array(0))],out=new Uint8Array(parts.reduce((a,p)=>a+p.length,0));let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
 function card(w,h,lines){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.textAlign='center';g.textBaseline='middle';g.shadowColor='rgba(185,154,105,.6)';g.shadowBlur=h*.05;g.fillStyle='#B99A69';
  for(const [t,f,y] of lines){g.font=f;g.direction=/[؀-ۿ]/.test(t)?'rtl':'ltr';g.fillText(t,w/2,y)}return c}
 async function textures(){
@@ -331,9 +339,9 @@ async function textures(){
 function scene(tx){
  const tex=cv=>{const t=new T.CanvasTexture(cv);t.colorSpace=T.SRGBColorSpace;PNG.set(t,cv);return t};
  const L=h=>new T.Color(h).convertSRGBToLinear();
- const glow=(cv,name,em)=>{const m=new T.MeshStandardMaterial({map:tex(cv),transparent:true,metalness:.5,roughness:.35,depthWrite:false,emissive:new T.Color(em,em,em)});m.emissiveMap=m.map;m.name=name;return m};
+ const glow=(cv,name,em)=>{const m=new T.MeshStandardMaterial({map:tex(cv),transparent:true,metalness:0,roughness:1,depthWrite:false,emissive:new T.Color(em,em,em)});m.emissiveMap=m.map;m.name=name;return m};
  const M={logo:glow(tx.logo,'logo',.45),echo:glow(tx.echo,'echo',.45),name:glow(tx.name,'name',.5),n3:glow(tx.n3,'n3',.5),n8:glow(tx.n8,'n8',.5),caption:glow(tx.caption,'caption',.5),dot:glow(tx.dot,'dot',.7)};
- M.base=new T.MeshStandardMaterial({color:L(0x082B27),metalness:.1,roughness:.75});M.base.name='base';
+ M.base=new T.MeshStandardMaterial({color:L(0x082B27),metalness:0,roughness:1});M.base.name='base';
  M.gold=new T.MeshStandardMaterial({color:L(0xB99A69),metalness:1,roughness:.3});M.gold.name='gold';
  const s=new T.Scene(),node=(p,name)=>{const g=new T.Group();g.name=name;p.add(g);return g};
  const mesh=(p,geo,mat,name,z,flip)=>{const m=new T.Mesh(geo,mat);m.name=name;if(z)m.position.z=z;if(flip)m.rotation.y=Math.PI;p.add(m);return m};
@@ -411,7 +419,7 @@ async function usdz(s){
  let mtl='';
  for(const [name,m] of mats){
   const P=`/Materials/${name}`;let tex='',col;
-  if(m.map){const file=`textures/${name}.png`;files[file]=new Uint8Array(await (await new Promise(r=>PNG.get(m.map).toBlob(r,'image/png'))).arrayBuffer());
+  if(m.map){const file=`textures/${name}.png`;files[file]=png(PNG.get(m.map));
    const shader=(id,extra)=>`def Shader "${id}"
   {
    uniform token info:id = "UsdUVTexture"
@@ -435,7 +443,7 @@ async function usdz(s){
    float2 outputs:result
   }
   ${shader('Tex','')}
-  ${shader('TexE','float4 inputs:scale = (0.45, 0.45, 0.45, 1)')}`}
+  ${shader('TexE','float4 inputs:scale = (0.6, 0.6, 0.6, 1)')}`}
   else col=`color3f inputs:diffuseColor = ${v3([m.color.r,m.color.g,m.color.b])}`;
   mtl+=`def Material "${name}"
  {
@@ -443,9 +451,11 @@ async function usdz(s){
   {
    uniform token info:id = "UsdPreviewSurface"
    ${col}
-   float inputs:metallic = ${f(m.metalness)}
-   float inputs:roughness = ${f(m.roughness)}
-   int inputs:useSpecularWorkflow = 0
+   ${name==='gold'?`float inputs:metallic = 1
+   float inputs:roughness = 0.3
+   int inputs:useSpecularWorkflow = 0`:`color3f inputs:specularColor = (0, 0, 0)
+   float inputs:roughness = 1
+   int inputs:useSpecularWorkflow = 1`}
    token outputs:surface
   }
   token outputs:surface.connect = <${P}/PreviewSurface.outputs:surface>
