@@ -39,6 +39,8 @@ window.LOGO.then(c=>{const set=()=>{const i=document.querySelector('#gate img');
  // singing bowls: a struck bowl every 4 s on a chord tone, with its two beating partials
  const BW=[74,69,77,72,70,74,69,76];
  BW.forEach((m,i)=>{const f=mf(m),t0=i*4+.3;add(f,.07,t0,7,bowlEnv);add(f*1.0025,.05,t0,7,bowlEnv);add(f*2.76,.022,t0,4,t=>Math.min(1,t/.02)*Math.exp(-t/1.4));add(f*5.4,.008,t0,2.5,t=>Math.min(1,t/.02)*Math.exp(-t/.7))});
+ // a slow, breathy flute-like melody (D minor pentatonic)
+ [[2,69,3],[5.5,72,2],[8,74,4],[13,72,2],[15.5,69,3.5],[20,67,2.5],[23,65,2],[25.5,62,5]].forEach(([t0,m,d])=>{const f=mf(m),env=(t,dd)=>Math.min(1,t/.6)*Math.min(1,(dd-t)/1.2);add(f,.045,t0,d,env);add(f*2,.012,t0,d,env);add(f*3,.004,t0,d,env)});
  // a soft high shimmer every 8 s
  [0,8,16,24].forEach((t0,i)=>add(mf([86,81,84,81][i]),.012,t0+2,6,padEnv));
  // gentle reverb (comb + allpass), run twice around the loop so it joins seamlessly
@@ -300,50 +302,46 @@ const K={
 for(let i=0;i<NG;i++){const k=[1,-1,2,-2][i%4],a0=i/NG*TAU,r=LR*(1.12+.22*((i*7)%5)/4),z=((i%3)-1)*.05;
  K['g'+i]=t=>{const a=a0+TAU*k*t/D;const rr=r*(1+.04*Math.sin(TAU*3*t/D*(i%3+1)));return {p:[rr*Math.cos(a),rr*Math.sin(a),z+.02*Math.sin(TAU*2*t/D+i)],s:1}}}
 const at=(k,t)=>{const r=K[k](t),s=Array.isArray(r.s)?r.s:[r.s,r.s,r.s];return {p:r.p,rx:r.rx||0,ry:r.ry||0,rz:r.rz||0,s}};
-// ---------- textures ----------
-const PNG=new WeakMap();
-// PNG writer that keeps a gold colour under transparent pixels, so edges stay clean in AR (no dark halos)
-const CRC=[...Array(256)].map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
-const crc=b=>{let c=0xffffffff;for(const x of b)c=CRC[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0};
-function png(cv){const w=cv.width,h=cv.height,d=cv.getContext('2d').getImageData(0,0,w,h).data,raw=new Uint8Array((w*4+1)*h);
- for(let y=0;y<h;y++){raw[y*(w*4+1)]=0;for(let x=0;x<w;x++){const i=(y*w+x)*4,o=y*(w*4+1)+1+x*4;if(d[i+3]<8){raw[o]=185;raw[o+1]=154;raw[o+2]=105;raw[o+3]=d[i+3]}else{raw[o]=d[i];raw[o+1]=d[i+1];raw[o+2]=d[i+2];raw[o+3]=d[i+3]}}}
- const chunk=(t,b)=>{const c=new Uint8Array(12+b.length),v=new DataView(c.buffer);v.setUint32(0,b.length);for(let i=0;i<4;i++)c[4+i]=t.charCodeAt(i);c.set(b,8);v.setUint32(8+b.length,crc(c.subarray(4,8+b.length)));return c};
- const ih=new Uint8Array(13),iv=new DataView(ih.buffer);iv.setUint32(0,w);iv.setUint32(4,h);ih[8]=8;ih[9]=6;
- const parts=[new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlibSync(raw,{level:6})),chunk('IEND',new Uint8Array(0))],out=new Uint8Array(parts.reduce((a,p)=>a+p.length,0));let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
-function card(w,h,lines){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.textAlign='center';g.textBaseline='middle';g.shadowColor='rgba(185,154,105,.6)';g.shadowBlur=h*.05;g.fillStyle='#B99A69';
+// ---------- shapes made of gold sand grains (no transparency, so every iPhone shows them cleanly) ----------
+function mask(w,h,lines){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.textAlign='center';g.textBaseline='middle';g.fillStyle='#000';
  for(const [t,f,y] of lines){g.font=f;g.direction=/[؀-ۿ]/.test(t)?'rtl':'ltr';g.fillText(t,w/2,y)}return c}
+function grains(cv,w,cols,thr,depth,seed){
+ const rows=Math.round(cols*cv.height/cv.width),h=w*rows/cols,cell=w/cols,sc=document.createElement('canvas');sc.width=cols;sc.height=rows;
+ const g=sc.getContext('2d');g.drawImage(cv,0,0,cols,rows);const d=g.getImageData(0,0,cols,rows).data,P=[],I=[];let s0=seed||7;const r=()=>(s0=(s0*16807)%2147483647)/2147483647;
+ for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){if(d[(y*cols+x)*4+3]<thr)continue;
+  const cx=(x+.5)*cell-w/2+(r()-.5)*cell*.45,cy=h/2-(y+.5)*cell+(r()-.5)*cell*.45,cz=(r()-.5)*depth,s=cell*(.5+.22*r()),b=P.length/3;
+  P.push(cx,cy-s,cz,cx+s,cy,cz,cx,cy+s,cz,cx-s,cy,cz);I.push(b,b+1,b+2,b,b+2,b+3,b,b+2,b+1,b,b+3,b+2)}
+ const geo=new T.BufferGeometry(),n=P.length/3;geo.setAttribute('position',new T.Float32BufferAttribute(P,3));
+ geo.setAttribute('normal',new T.Float32BufferAttribute(new Array(n).fill(0).flatMap(()=>[0,0,1]),3));geo.setAttribute('uv',new T.Float32BufferAttribute(new Array(n*2).fill(0),2));geo.setIndex(I);return geo}
 async function textures(){
- await Promise.all(['700 150px Amiri','400 64px Amiri','300 200px "Cormorant Garamond"','italic 400 40px "Cormorant Garamond"'].map(f=>document.fonts.load(f).catch(()=>{})));
- const logo=await window.LOGO;
- const echo=document.createElement('canvas');echo.width=echo.height=1024;const eg=echo.getContext('2d');eg.globalAlpha=.16;eg.drawImage(logo,0,0);
- return {logo,echo,
-  name:card(1024,340,[['عبير حمام','700 150px Amiri',150],['ABIR HMAM','400 46px "Cormorant Garamond"',282]]),
-  n3:card(256,256,[['3','300 200px "Cormorant Garamond"',140]]),
-  n8:card(256,256,[['8','300 200px "Cormorant Garamond"',140]]),
-  dot:(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba(244,233,223,1)');gr.addColorStop(.35,'rgba(185,154,105,.9)');gr.addColorStop(1,'rgba(185,154,105,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return c})(),
-  caption:card(1024,200,[['الشكل الذي يتخذه اسمي حين يهتز','400 64px Amiri',66],['The shape her name takes when it vibrates','italic 400 40px "Cormorant Garamond"',152]])};
+ await Promise.all(['700 150px Amiri','700 80px Amiri','300 200px "Cormorant Garamond"','500 60px "Cormorant Garamond"'].map(f=>document.fonts.load(f).catch(()=>{})));
+ return {logo:await window.LOGO,
+  name:mask(1024,340,[['عبير حمام','700 150px Amiri',140],['ABIR HMAM','500 60px "Cormorant Garamond"',282]]),
+  n3:mask(256,256,[['3','300 200px "Cormorant Garamond"',140]]),
+  n8:mask(256,256,[['8','300 200px "Cormorant Garamond"',140]]),
+  caption:mask(1024,150,[['الشكل الذي يتخذه اسمي حين يهتز','700 80px Amiri',75]])};
 }
 // ---------- scene ----------
 function scene(tx){
- const tex=cv=>{const t=new T.CanvasTexture(cv);t.colorSpace=T.SRGBColorSpace;PNG.set(t,cv);return t};
- const L=h=>new T.Color(h).convertSRGBToLinear();
- const glow=(cv,name,em)=>{const m=new T.MeshStandardMaterial({map:tex(cv),transparent:true,metalness:0,roughness:1,depthWrite:false,emissive:new T.Color(em,em,em)});m.emissiveMap=m.map;m.name=name;return m};
- const M={logo:glow(tx.logo,'logo',.45),echo:glow(tx.echo,'echo',.45),name:glow(tx.name,'name',.5),n3:glow(tx.n3,'n3',.5),n8:glow(tx.n8,'n8',.5),caption:glow(tx.caption,'caption',.5),dot:glow(tx.dot,'dot',.7)};
- M.base=new T.MeshStandardMaterial({color:L(0x082B27),metalness:0,roughness:1});M.base.name='base';
- M.gold=new T.MeshStandardMaterial({color:L(0xB99A69),metalness:1,roughness:.3});M.gold.name='gold';
+ const L=h=>new T.Color(h).convertSRGBToLinear(),gc=L(0xB99A69);
+ const M={sandGold:new T.MeshStandardMaterial({color:gc,metalness:0,roughness:1,emissive:gc.clone().multiplyScalar(.75),side:T.DoubleSide}),
+  gold:new T.MeshStandardMaterial({color:gc,metalness:1,roughness:.35}),
+  base:new T.MeshStandardMaterial({color:L(0x082B27),metalness:0,roughness:1})};
+ M.sandGold.name='sandGold';M.gold.name='gold';M.base.name='base';
  const s=new T.Scene(),node=(p,name)=>{const g=new T.Group();g.name=name;p.add(g);return g};
- const mesh=(p,geo,mat,name,z,flip)=>{const m=new T.Mesh(geo,mat);m.name=name;if(z)m.position.z=z;if(flip)m.rotation.y=Math.PI;p.add(m);return m};
- const both=(p,geo,mat,name)=>{mesh(p,geo,mat,name+'F',.001);mesh(p,geo,mat,name+'B',-.001,true)};
- both(node(s,'name'),new T.PlaneGeometry(.85,.85*340/1024),M.name,'nameM');
- both(node(s,'n3'),new T.PlaneGeometry(.26,.26),M.n3,'n3M');
- both(node(s,'n8'),new T.PlaneGeometry(.26,.26),M.n8,'n8M');
+ const mesh=(p,geo,mat,name)=>{const m=new T.Mesh(geo,mat);m.name=name;p.add(m);return m};
+ mesh(node(s,'name'),grains(tx.name,.85,230,110,.01,3),M.sandGold,'nameM');
+ mesh(node(s,'n3'),grains(tx.n3,.26,72,110,.01,5),M.sandGold,'n3M');
+ mesh(node(s,'n8'),grains(tx.n8,.26,72,110,.01,9),M.sandGold,'n8M');
  const plate=node(s,'plate');
- mesh(plate,new T.CircleGeometry(PR,128).rotateX(-Math.PI/2),M.base,'plateBase');
+ mesh(plate,new T.CircleGeometry(PR,96).rotateX(-Math.PI/2),M.base,'plateBase');
  mesh(plate,new T.TorusGeometry(PR,.008,10,160).rotateX(Math.PI/2),M.gold,'plateRim');
- const sand=node(plate,'sand');mesh(sand,new T.CircleGeometry(PR*.92,128).rotateX(-Math.PI/2),M.logo,'sandM');
- const logo=node(s,'logo');both(logo,new T.CircleGeometry(LR,128),M.logo,'logoM');
- const dot=new T.PlaneGeometry(.035,.035);for(let i=0;i<NG;i++)both(node(logo,'g'+i),dot,M.dot,'gm'+i);
- both(node(s,'caption'),new T.PlaneGeometry(.8,.8*200/1024),M.caption,'capM');
+ const sand=node(plate,'sand');mesh(sand,grains(tx.logo,PR*1.84,110,90,.002,11).rotateX(-Math.PI/2).translate(0,.004,0),M.sandGold,'sandM');
+ const logo=node(s,'logo');
+ mesh(logo,grains(tx.logo,LR*2,124,90,.02,13),M.sandGold,'logoM');
+ mesh(logo,new T.TorusGeometry(LR*.985,.0035,8,180),M.gold,'logoRing');
+ const dot=new T.OctahedronGeometry(.009,0);for(let i=0;i<NG;i++)mesh(node(logo,'g'+i),dot,M.sandGold,'gm'+i);
+ mesh(node(s,'caption'),grains(tx.caption,.8,270,110,.006,17),M.sandGold,'capM');
  s.traverse(o=>{if(K[o.name]){const a=at(o.name,14.5);o.position.fromArray(a.p)}});s.getObjectByName('logo').position.y=CY;
  s.updateMatrixWorld(true);return s;
 }
@@ -432,7 +430,8 @@ async function usdz(s){
   }
   ${shader('Tex','')}
   ${shader('TexE','float4 inputs:scale = (0.6, 0.6, 0.6, 1)')}`}
-  else col=`color3f inputs:diffuseColor = ${v3([m.color.r,m.color.g,m.color.b])}`;
+  else col=`color3f inputs:diffuseColor = ${v3([m.color.r,m.color.g,m.color.b])}`+(m.emissive&&m.emissive.getHex()>0?`
+   color3f inputs:emissiveColor = ${v3([m.emissive.r,m.emissive.g,m.emissive.b])}`:'');
   mtl+=`def Material "${name}"
  {
   def Shader "PreviewSurface"
@@ -440,7 +439,7 @@ async function usdz(s){
    uniform token info:id = "UsdPreviewSurface"
    ${col}
    ${name==='gold'?`float inputs:metallic = 1
-   float inputs:roughness = 0.3
+   float inputs:roughness = 0.35
    int inputs:useSpecularWorkflow = 0`:`color3f inputs:specularColor = (0, 0, 0)
    float inputs:roughness = 1
    int inputs:useSpecularWorkflow = 1`}
