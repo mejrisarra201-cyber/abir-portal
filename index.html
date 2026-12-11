@@ -259,10 +259,11 @@ function canvases(logo){
 }
 function scene(c){
  const tex=cv=>{const t=new T.CanvasTexture(cv);t.colorSpace=T.SRGBColorSpace;PNG.set(t,cv);return t};
- const gold=new T.MeshStandardMaterial({color:0xB99A69,metalness:1,roughness:.3});gold.name='gold';
- const base=new T.MeshStandardMaterial({color:0x082B27,metalness:.2,roughness:.6});base.name='base';
- const lm=new T.MeshStandardMaterial({map:tex(c.lc),transparent:true,metalness:.9,roughness:.3,side:T.DoubleSide});lm.name='lines';
- const em=new T.MeshStandardMaterial({map:tex(c.ec),transparent:true,metalness:.9,roughness:.3,side:T.DoubleSide,depthWrite:false});em.name='echo';
+ const L=h=>new T.Color(h).convertSRGBToLinear();
+ const gold=new T.MeshStandardMaterial({color:L(0xB99A69),metalness:1,roughness:.3});gold.name='gold';
+ const base=new T.MeshStandardMaterial({color:L(0x082B27),metalness:.1,roughness:.7});base.name='base';
+ const lm=new T.MeshStandardMaterial({map:tex(c.lc),transparent:true,metalness:.6,roughness:.35,side:T.DoubleSide,emissive:new T.Color(.3,.3,.3)});lm.emissiveMap=lm.map;lm.name='lines';
+ const em=new T.MeshStandardMaterial({map:tex(c.ec),transparent:true,metalness:.6,roughness:.35,side:T.DoubleSide,depthWrite:false});em.name='echo';
  const fm=new T.MeshStandardMaterial({map:tex(c.pc),transparent:true,metalness:.6,roughness:.4,side:T.DoubleSide,depthWrite:false});fm.name='floor';
  const s=new T.Scene(),medal=new T.Group();medal.name='medal';medal.position.y=CY;s.add(medal);
  const add=(p,geo,mat,name,z,flip)=>{const m=new T.Mesh(geo,mat);m.name=name;if(z)m.position.z=z;if(flip)m.rotation.y=Math.PI;p.add(m);return m};
@@ -292,7 +293,6 @@ function clip(){
  ]);
 }
 // ---------- USDZ for iPhone (Quick Look), with the same animation ----------
-const lin=c=>c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4);
 const f=n=>(+n).toFixed(5).replace(/\.?0+$/,'')||'0';
 const v3=a=>'('+a.map(f).join(', ')+')';
 function usdMesh(m){
@@ -381,7 +381,7 @@ async function usdz(s){
    float3 outputs:rgb
    float outputs:a
   }`}
-  else col=`color3f inputs:diffuseColor = ${v3([lin(m.color.r),lin(m.color.g),lin(m.color.b)])}`;
+  else col=`color3f inputs:diffuseColor = ${v3([m.color.r,m.color.g,m.color.b])}`;
   mtl+=`def Material "${name}"
  {
   token outputs:surface.connect = <${P}/PBR.outputs:surface>
