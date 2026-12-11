@@ -59,7 +59,7 @@ button:focus-visible{outline:2px solid var(--b);outline-offset:3px}
 <style>
 #stage{position:fixed;inset:0;touch-action:none;cursor:grab}
 #stage canvas{display:block;width:100%;height:100%}
-#gate{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));background:radial-gradient(circle at 50% 42%,rgba(185,154,105,.18),var(--g) 62%);transition:opacity 1.2s}
+#gate{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));background:radial-gradient(circle at 50% 42%,rgba(185,154,105,.18),var(--g) 62%),var(--g);transition:opacity 1.2s}
 #gate img{width:min(46vw,220px);aspect-ratio:1;border-radius:50%;animation:breathe 6s ease-in-out infinite}
 @keyframes breathe{50%{transform:scale(1.05);filter:drop-shadow(0 0 22px rgba(185,154,105,.45))}}
 #gate h1{margin:8px 0 0;font-weight:300;font-size:clamp(38px,10vw,64px);line-height:1.05;letter-spacing:.08em;color:var(--o)}
