@@ -120,7 +120,7 @@ body.vr #hint,body.vr #mark{display:none}
 </style>
 <div id="arv" class="off">
   <div class="top">THE PORTAL · <span class="ar">عبير حمام</span></div>
-  <model-viewer id="mv" camera-target="0m 0.75m 0m" camera-orbit="0deg 82deg 2.3m" field-of-view="40deg" ar-modes="webxr quick-look" ar-placement="floor" ar-scale="auto" camera-controls touch-action="pan-y" autoplay shadow-intensity="0.7" environment-image="neutral" exposure="1.15" interaction-prompt="none" alt="Abir Hmam's gold logo in 3D">
+  <model-viewer id="mv" camera-target="0m 0.72m 0m" camera-orbit="0deg 84deg 3.5m" max-camera-orbit="auto auto 8m" field-of-view="30deg" ar-modes="webxr quick-look" ar-placement="floor" ar-scale="auto" camera-controls touch-action="pan-y" autoplay shadow-intensity="0.7" environment-image="neutral" exposure="1.15" interaction-prompt="none" alt="Abir Hmam's gold logo in 3D">
     <button slot="ar-button" id="arbtn" type="button"><span class="ar">شاهده في مساحتك</span><span>See it in your room</span></button>
   </model-viewer>
   <div class="bar">
@@ -319,7 +319,7 @@ function card(w,h,lines){const c=document.createElement('canvas');c.width=w;c.he
 async function textures(){
  await Promise.all(['700 150px Amiri','400 64px Amiri','300 200px "Cormorant Garamond"','italic 400 40px "Cormorant Garamond"'].map(f=>document.fonts.load(f).catch(()=>{})));
  const logo=await window.LOGO;
- const echo=document.createElement('canvas');echo.width=echo.height=1024;const eg=echo.getContext('2d');eg.globalAlpha=.3;eg.drawImage(logo,0,0);
+ const echo=document.createElement('canvas');echo.width=echo.height=1024;const eg=echo.getContext('2d');eg.globalAlpha=.16;eg.drawImage(logo,0,0);
  return {logo,echo,
   name:card(1024,340,[['عبير حمام','700 150px Amiri',150],['ABIR HMAM','400 46px "Cormorant Garamond"',282]]),
   n3:card(256,256,[['3','300 200px "Cormorant Garamond"',140]]),
