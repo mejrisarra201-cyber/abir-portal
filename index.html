@@ -233,35 +233,209 @@ frame(performance.now());
 <script type="module">
 import * as T from 'three';
 import {GLTFExporter} from 'https://cdn.jsdelivr.net/npm/three@0.150.1/examples/jsm/exporters/GLTFExporter.js';
+import {zipSync,strToU8} from 'https://cdn.jsdelivr.net/npm/three@0.150.1/examples/jsm/libs/fflate.module.js';
 const mv=document.getElementById('mv'),note=document.getElementById('arnote');
+// Size in metres: a portal-sized medallion floating above the floor
+const R=.8,H=.06,CY=1.15,FR=1.15,D=20,FPS=30,N=D*FPS,TAU=Math.PI*2;
+// Motion: slow turn, gentle float, and a smooth vibration of the gold lines on her 3:8 rhythm
+const M={
+ bob:t=>CY+.04*Math.sin(TAU*t/5),
+ rot:t=>360*t/D,
+ ls:t=>1+.025*(.5-.5*Math.cos(TAU*t/4))+.006*Math.sin(TAU*3*t),
+ lz:t=>.012+.008*(.5+.5*Math.sin(TAU*3*t)),
+ es:t=>1.03+.06*(.5-.5*Math.cos(TAU*t/2)),
+ fs:t=>1+.02*(.5-.5*Math.cos(TAU*t/4))+.004*Math.sin(TAU*3*t)
+};
+const PNG=new WeakMap();
+const times=[...Array(N+1)].map((_,i)=>i/FPS);
 const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
 const chladni=(n,m,x,y)=>{const u=(x+1)*Math.PI/2,v=(y+1)*Math.PI/2;return Math.cos(n*u)*Math.cos(m*v)-Math.cos(m*u)*Math.cos(n*v)};
-async function build(){
- const logo=await loadImg(document.querySelector('#gate img').src);
- const fc=document.createElement('canvas');fc.width=fc.height=768;const g=fc.getContext('2d');
- g.fillStyle='#082B27';g.fillRect(0,0,768,768);g.drawImage(logo,24,24,720,720);
- const faceTex=new T.CanvasTexture(fc);faceTex.colorSpace=T.SRGBColorSpace;
+function canvases(logo){
+ const lc=document.createElement('canvas');lc.width=lc.height=1024;lc.getContext('2d').drawImage(logo,0,0,1024,1024);
+ const ec=document.createElement('canvas');ec.width=ec.height=1024;const eg=ec.getContext('2d');eg.globalAlpha=.3;eg.drawImage(logo,0,0,1024,1024);
  const pc=document.createElement('canvas');pc.width=pc.height=512;const pg=pc.getContext('2d'),im=pg.createImageData(512,512);
  for(let j=0;j<512;j++)for(let i=0;i<512;i++){const x=i/255.5-1,y=j/255.5-1,r=x*x+y*y,f=chladni(3,8,x,y),a=r<1?Math.exp(-f*f/.01)*(1-r*.5):0,k=4*(j*512+i);im.data[k]=185;im.data[k+1]=154;im.data[k+2]=105;im.data[k+3]=a*255}
- pg.putImageData(im,0,0);const floorTex=new T.CanvasTexture(pc);floorTex.colorSpace=T.SRGBColorSpace;
- const gold=new T.MeshStandardMaterial({color:0xB99A69,metalness:1,roughness:.3});
- const face=new T.MeshStandardMaterial({map:faceTex,metalness:.35,roughness:.45});
- const scene=new T.Scene(),root=new T.Group();root.name='portal';scene.add(root);
- const medal=new T.Group();medal.name='medal';medal.position.y=1.25;root.add(medal);
- const edge=new T.Mesh(new T.CylinderGeometry(.34,.34,.04,128,1,true).rotateX(Math.PI/2),gold);edge.name='edge';medal.add(edge);
- const f1=new T.Mesh(new T.CircleGeometry(.34,128),face);f1.name='front';f1.position.z=.02;medal.add(f1);
- const f2=new T.Mesh(new T.CircleGeometry(.34,128),face);f2.name='back';f2.position.z=-.02;f2.rotation.y=Math.PI;medal.add(f2);
- const rim=new T.Mesh(new T.TorusGeometry(.345,.014,16,160),gold);rim.name='rim';medal.add(rim);
- for(let i=0;i<3;i++){const r=new T.Mesh(new T.TorusGeometry(.48+i*.13,.009,12,180),gold);r.name='ring'+i;r.position.y=1.25;root.add(r)}
- const floor=new T.Mesh(new T.CircleGeometry(.75,128).rotateX(-Math.PI/2),new T.MeshStandardMaterial({map:floorTex,transparent:true,metalness:.6,roughness:.4,side:T.DoubleSide}));floor.name='floor';floor.position.y=.003;root.add(floor);
- const Y=new T.Vector3(0,1,0),q=a=>new T.Quaternion().setFromAxisAngle(Y,a).toArray(),tq=[0,4,8,12,16];
- const tracks=[new T.QuaternionKeyframeTrack('medal.quaternion',tq,tq.flatMap((t,i)=>q(i*Math.PI/2))),new T.QuaternionKeyframeTrack('floor.quaternion',tq,tq.flatMap((t,i)=>q(-i*Math.PI/4)))];
- const ts=[];for(let t=0;t<=16;t+=.25)ts.push(t);
- for(let i=0;i<3;i++)tracks.push(new T.VectorKeyframeTrack('ring'+i+'.scale',ts,ts.flatMap(t=>{const s=1+.08*(.5+.5*Math.cos(Math.PI*t-i*.9));return[s,s,1]})));
- const glb=await new GLTFExporter().parseAsync(scene,{binary:true,animations:[new T.AnimationClip('pulse',16,tracks)]});
- return URL.createObjectURL(new Blob([glb],{type:'model/gltf-binary'}));
+ pg.putImageData(im,0,0);return {lc,ec,pc};
 }
-build().then(u=>{mv.src=u}).catch(e=>{note.textContent='The 3D logo could not load on this device. Try the 360° portal.';console.error(e)});
+function scene(c){
+ const tex=cv=>{const t=new T.CanvasTexture(cv);t.colorSpace=T.SRGBColorSpace;PNG.set(t,cv);return t};
+ const gold=new T.MeshStandardMaterial({color:0xB99A69,metalness:1,roughness:.3});gold.name='gold';
+ const base=new T.MeshStandardMaterial({color:0x082B27,metalness:.2,roughness:.6});base.name='base';
+ const lm=new T.MeshStandardMaterial({map:tex(c.lc),transparent:true,metalness:.9,roughness:.3,side:T.DoubleSide});lm.name='lines';
+ const em=new T.MeshStandardMaterial({map:tex(c.ec),transparent:true,metalness:.9,roughness:.3,side:T.DoubleSide,depthWrite:false});em.name='echo';
+ const fm=new T.MeshStandardMaterial({map:tex(c.pc),transparent:true,metalness:.6,roughness:.4,side:T.DoubleSide,depthWrite:false});fm.name='floor';
+ const s=new T.Scene(),medal=new T.Group();medal.name='medal';medal.position.y=CY;s.add(medal);
+ const add=(p,geo,mat,name,z,flip)=>{const m=new T.Mesh(geo,mat);m.name=name;if(z)m.position.z=z;if(flip)m.rotation.y=Math.PI;p.add(m);return m};
+ add(medal,new T.CylinderGeometry(R,R,H,128,1,true).rotateX(Math.PI/2),gold,'edge');
+ add(medal,new T.TorusGeometry(R,.022,16,160),gold,'rimF',H/2);
+ add(medal,new T.TorusGeometry(R,.022,16,160),gold,'rimB',-H/2);
+ add(medal,new T.CircleGeometry(R,128),base,'baseF',H/2);
+ add(medal,new T.CircleGeometry(R,128),base,'baseB',-H/2,true);
+ const grp=(name,side,z)=>{const g=new T.Group();g.name=name;g.position.z=side*z;if(side<0)g.rotation.y=Math.PI;medal.add(g);return g};
+ const disc=new T.CircleGeometry(R,128);
+ add(grp('linesF',1,H/2+.012),disc,lm,'lf');add(grp('linesB',-1,H/2+.012),disc,lm,'lb');
+ add(grp('echoF',1,H/2+.03),disc,em,'ef');add(grp('echoB',-1,H/2+.03),disc,em,'eb');
+ const floor=new T.Group();floor.name='floorG';s.add(floor);
+ const fl=add(floor,new T.CircleGeometry(FR,128).rotateX(-Math.PI/2),fm,'fl');fl.position.y=.004;
+ s.updateMatrixWorld(true);return s;
+}
+function clip(){
+ const V=(name,f)=>new T.VectorKeyframeTrack(name,times,times.flatMap(f));
+ const Y=new T.Vector3(0,1,0),qt=[...Array(D+1)].map((_,i)=>i);
+ return new T.AnimationClip('portal',D,[
+  V('medal.position',t=>[0,M.bob(t),0]),
+  new T.QuaternionKeyframeTrack('medal.quaternion',qt,qt.flatMap(t=>new T.Quaternion().setFromAxisAngle(Y,M.rot(t)*Math.PI/180).toArray())),
+  V('linesF.position',t=>[0,0,H/2+M.lz(t)]),V('linesB.position',t=>[0,0,-(H/2+M.lz(t))]),
+  V('linesF.scale',t=>[M.ls(t),M.ls(t),1]),V('linesB.scale',t=>[M.ls(t),M.ls(t),1]),
+  V('echoF.scale',t=>[M.es(t),M.es(t),1]),V('echoB.scale',t=>[M.es(t),M.es(t),1]),
+  V('floorG.scale',t=>[M.fs(t),1,M.fs(t)])
+ ]);
+}
+// ---------- USDZ for iPhone (Quick Look), with the same animation ----------
+const lin=c=>c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4);
+const f=n=>(+n).toFixed(5).replace(/\.?0+$/,'')||'0';
+const v3=a=>'('+a.map(f).join(', ')+')';
+function usdMesh(m){
+ const g=m.geometry,p=g.attributes.position,n=g.attributes.normal,uv=g.attributes.uv,idx=g.index?Array.from(g.index.array):[...Array(p.count).keys()];
+ const pts=[],nrm=[],st=[];for(let i=0;i<p.count;i++){pts.push(v3([p.getX(i),p.getY(i),p.getZ(i)]));nrm.push(v3([n.getX(i),n.getY(i),n.getZ(i)]));st.push('('+f(uv.getX(i))+', '+f(uv.getY(i))+')')}
+ return `int[] faceVertexCounts = [${Array(idx.length/3).fill(3).join(', ')}]
+ int[] faceVertexIndices = [${idx.join(', ')}]
+ normal3f[] normals = [${nrm.join(', ')}] (
+  interpolation = "vertex"
+ )
+ point3f[] points = [${pts.join(', ')}]
+ texCoord2f[] primvars:st = [${st.join(', ')}] (
+  interpolation = "vertex"
+ )
+ uniform bool doubleSided = ${m.material.side===T.DoubleSide?1:0}
+ uniform token subdivisionScheme = "none"`;
+}
+const mat4=e=>'( '+[0,4,8,12].map(i=>'('+[e[i],e[i+1],e[i+2],e[i+3]].map(f).join(', ')+')').join(', ')+' )';
+const ts=(fn,step)=>'{ '+times.filter((t,i)=>i%step===0).map(t=>Math.round(t*FPS)+': '+fn(t)).join(', ')+' }';
+const ANIM={
+ medal:`double3 xformOp:translate.timeSamples = ${ts(t=>v3([0,M.bob(t),0]),2)}
+ float xformOp:rotateY.timeSamples = { 0: 0, ${N}: 360 }
+ uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]`,
+ linesF:`double3 xformOp:translate.timeSamples = ${ts(t=>v3([0,0,H/2+M.lz(t)]),1)}
+ float3 xformOp:scale.timeSamples = ${ts(t=>v3([M.ls(t),M.ls(t),1]),1)}
+ uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]`,
+ linesB:`double3 xformOp:translate.timeSamples = ${ts(t=>v3([0,0,-(H/2+M.lz(t))]),1)}
+ float xformOp:rotateY = 180
+ float3 xformOp:scale.timeSamples = ${ts(t=>v3([M.ls(t),M.ls(t),1]),1)}
+ uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY", "xformOp:scale"]`,
+ echoF:`double3 xformOp:translate = ${v3([0,0,H/2+.03])}
+ float3 xformOp:scale.timeSamples = ${ts(t=>v3([M.es(t),M.es(t),1]),2)}
+ uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]`,
+ echoB:`double3 xformOp:translate = ${v3([0,0,-(H/2+.03)])}
+ float xformOp:rotateY = 180
+ float3 xformOp:scale.timeSamples = ${ts(t=>v3([M.es(t),M.es(t),1]),2)}
+ uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY", "xformOp:scale"]`,
+ floorG:`float3 xformOp:scale.timeSamples = ${ts(t=>v3([M.fs(t),1,M.fs(t)]),2)}
+ uniform token[] xformOpOrder = ["xformOp:scale"]`
+};
+async function usdz(s){
+ const mats=new Map(),files={};
+ const prim=o=>{
+  const name=o.name||('n'+o.id);
+  if(o.isMesh){mats.set(o.material.name,o.material);
+   return `def Mesh "${name}" (
+ prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+ matrix4d xformOp:transform = ${mat4(o.matrix.elements)}
+ uniform token[] xformOpOrder = ["xformOp:transform"]
+ rel material:binding = </Root/Materials/${o.material.name}>
+ ${usdMesh(o)}
+}
+`}
+  return `def Xform "${name}"
+{
+ ${ANIM[name]||'matrix4d xformOp:transform = '+mat4(o.matrix.elements)+'\n uniform token[] xformOpOrder = ["xformOp:transform"]'}
+ ${o.children.map(prim).join('\n')}
+}
+`};
+ const body=s.children.map(prim).join('\n');
+ let mtl='';
+ for(const [name,m] of mats){
+  const P=`/Root/Materials/${name}`;
+  let tex='',col;
+  if(m.map){const file=`textures/${name}.png`;files[file]=new Uint8Array(await (await new Promise(r=>PNG.get(m.map).toBlob(r,'image/png'))).arrayBuffer());
+   col=`color3f inputs:diffuseColor.connect = <${P}/Tex.outputs:rgb>
+   float inputs:opacity.connect = <${P}/Tex.outputs:a>
+`;
+   tex=`def Shader "St"
+  {
+   uniform token info:id = "UsdPrimvarReader_float2"
+   token inputs:varname = "st"
+   float2 inputs:fallback = (0, 0)
+   float2 outputs:result
+  }
+  def Shader "Tex"
+  {
+   uniform token info:id = "UsdUVTexture"
+   asset inputs:file = @${file}@
+   float2 inputs:st.connect = <${P}/St.outputs:result>
+   token inputs:sourceColorSpace = "sRGB"
+   token inputs:wrapS = "clamp"
+   token inputs:wrapT = "clamp"
+   float3 outputs:rgb
+   float outputs:a
+  }`}
+  else col=`color3f inputs:diffuseColor = ${v3([lin(m.color.r),lin(m.color.g),lin(m.color.b)])}`;
+  mtl+=`def Material "${name}"
+ {
+  token outputs:surface.connect = <${P}/PBR.outputs:surface>
+  def Shader "PBR"
+  {
+   uniform token info:id = "UsdPreviewSurface"
+   ${col}
+   float inputs:metallic = ${f(m.metalness)}
+   float inputs:roughness = ${f(m.roughness)}
+   int inputs:useSpecularWorkflow = 0
+   token outputs:surface
+  }
+  ${tex}
+ }
+`}
+ const usda=`#usda 1.0
+(
+ customLayerData = {
+  string creator = "Business Studio"
+ }
+ defaultPrim = "Root"
+ metersPerUnit = 1
+ upAxis = "Y"
+ startTimeCode = 0
+ endTimeCode = ${N}
+ timeCodesPerSecond = ${FPS}
+)
+
+def Xform "Root" (
+ kind = "component"
+)
+{
+ token preliminary:anchoring:type = "plane"
+ token preliminary:planeAnchoring:alignment = "horizontal"
+ ${body}
+ def Scope "Materials"
+ {
+ ${mtl}
+ }
+}
+`;
+ const all={'portal.usda':strToU8(usda),...files},out={};let off=0;
+ for(const [name,data] of Object.entries(all)){const pad=(64-((off+34+name.length)%64))%64;out[name]=[data,{level:0,extra:{12345:new Uint8Array(pad)}}];off+=34+name.length+pad+data.length}
+ return zipSync(out,{level:0});
+}
+async function build(){
+ const c=canvases(await loadImg(document.querySelector('#gate img').src)),s=scene(c);
+ const glb=await new GLTFExporter().parseAsync(s,{binary:true,animations:[clip()]});
+ mv.src=URL.createObjectURL(new Blob([glb],{type:'model/gltf-binary'}));
+ const z=await usdz(s);
+ mv.setAttribute('ios-src',URL.createObjectURL(new Blob([z],{type:'model/vnd.usdz+zip'})));
+ window.__ar={glb:glb.byteLength,usdz:z.byteLength};
+}
+build().catch(e=>{note.textContent='The 3D logo could not load on this device. Try the 360° portal.';console.error(e)});
 mv.addEventListener('load',()=>{if(!mv.canActivateAR)note.textContent='AR opens on a phone: scan the QR code or open this link on your phone.'});
 mv.addEventListener('ar-status',e=>{if(e.detail.status==='failed')note.textContent='AR is not available on this phone. Try the 360° portal.'});
 </script>
